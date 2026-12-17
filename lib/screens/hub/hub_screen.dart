@@ -8,7 +8,6 @@ import 'package:lastwish/screens/login_screen.dart';
 import 'package:lastwish/screens/hub/widgets/status_hero.dart';
 import 'package:lastwish/screens/hub/widgets/quick_stats.dart';
 import 'package:lastwish/screens/hub/widgets/people.dart';
-import 'package:lastwish/screens/hub/widgets/guardian_alerts.dart';
 import 'package:lastwish/screens/hub/widgets/guardians.dart';
 import 'package:lastwish/screens/hub/widgets/acivity.dart';
 import 'package:lastwish/screens/hub/widgets/account_menu.dart';
@@ -622,21 +621,6 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
                           protectedCount: protectedPeople.length,
                         ),
                         const SizedBox(height: 24),
-                        GuardianAlerts(
-                          protectedPeople: protectedPeople,
-                          onRemind: (person) async {
-                            final id = person['id'];
-                            if (id == null) return;
-                            final ok = await ApiService.remindProtected(id);
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                              content: Text(ok == true ? 'Reminder sent!' : 'Failed to send reminder.'),
-                              backgroundColor: ok == true ? Colors.green : Colors.red,
-                              duration: const Duration(seconds: 2),
-                            ));
-                          },
-                        ),
-                        const SizedBox(height: 12),
                         PeopleYouProtect(
                           protectedPeople: protectedPeople,
                           onRemind: (person) async {
