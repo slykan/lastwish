@@ -66,24 +66,6 @@ class GuardiansWidget extends StatelessWidget {
                 )).toList(),
               ),
             ),
-          const SizedBox(height: 18),
-          Center(
-            child: ElevatedButton.icon(
-              onPressed: onInviteGuardian,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Invite a person you want to protect you (Guardian)'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white.withOpacity(0.10),
-                foregroundColor: Colors.white,
-                side: BorderSide(color: Colors.white.withOpacity(0.18)),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
-                textStyle: const TextStyle(fontSize: 15),
-              ),
-            ),
-          ),
         ],
       ),
     );

@@ -83,28 +83,6 @@ class PeopleYouProtect extends StatelessWidget {
                   .toList(),
             ),
 
-          const SizedBox(height: 16),
-
-          // Action button
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: onAddProtected,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add protected'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white.withOpacity(0.1),
-                foregroundColor: Colors.white,
-                side: BorderSide(
-                  color: Colors.white.withOpacity(0.2),
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-            ),
-          ),
         ],
       ),
     );

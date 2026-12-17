@@ -645,37 +645,9 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
                               if (mounted) _loadData();
                             });
                           },
-                          onAddProtected: () async {
-                            final sent = await showInviteDialog(context, role: 'protected');
-                            if (!mounted) return;
-                            if (sent == true) {
-                              _loadData();
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                                content: const Text('Invitation sent!'),
-                                backgroundColor: const Color(0xFF1E7E34),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                duration: const Duration(seconds: 2),
-                              ));
-                            }
-                          },
                         ),
                         GuardiansWidget(
                           guardians: guardians,
-                          onInviteGuardian: () async {
-                            final sent = await showInviteDialog(context, role: 'guardian');
-                            if (!mounted) return;
-                            if (sent == true) {
-                              _loadData();
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                                content: const Text('Invitation sent!'),
-                                backgroundColor: const Color(0xFF1E7E34),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                duration: const Duration(seconds: 2),
-                              ));
-                            }
-                          },
                           onRemoveGuardian: (g) async {
                             final id = g['relationship_id'];
                             if (id == null) return;
