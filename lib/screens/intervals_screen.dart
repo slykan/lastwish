@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
-import '../services/revenue_cat_service.dart';
-import '../widgets/pro_upgrade_modal.dart';
 
 class IntervalsScreen extends StatefulWidget {
   const IntervalsScreen({super.key});
@@ -13,7 +11,6 @@ class IntervalsScreen extends StatefulWidget {
 class _IntervalsScreenState extends State<IntervalsScreen> {
   bool _loading = true;
   bool _saving = false;
-  bool _isPro = false;
   String? _successMsg;
   String? _errorMsg;
 
@@ -22,12 +19,12 @@ class _IntervalsScreenState extends State<IntervalsScreen> {
   int _reminderBefore = 1;
 
   static const _aliveOptions = [
-    {'hours': 6,   'label': 'Every 6 hours',  'pro': true},
-    {'hours': 12,  'label': 'Every 12 hours', 'pro': true},
-    {'hours': 24,  'label': 'Every 24 hours', 'pro': false},
-    {'hours': 48,  'label': 'Every 2 days',   'pro': false},
-    {'hours': 72,  'label': 'Every 3 days',   'pro': false},
-    {'hours': 168, 'label': 'Every 7 days',   'pro': false},
+    {'hours': 6,   'label': 'Every 6 hours'},
+    {'hours': 12,  'label': 'Every 12 hours'},
+    {'hours': 24,  'label': 'Every 24 hours'},
+    {'hours': 48,  'label': 'Every 2 days'},
+    {'hours': 72,  'label': 'Every 3 days'},
+    {'hours': 168, 'label': 'Every 7 days'},
   ];
 
   static const _graceOptions = [
@@ -56,15 +53,9 @@ class _IntervalsScreenState extends State<IntervalsScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final results = await Future.wait([
-      ApiService.fetchSettings(),
-      RevenueCatService.isPro(),
-    ]);
-    final data = results[0] as Map<String, dynamic>?;
-    final isPro = results[1] as bool;
+    final data = await ApiService.fetchSettings();
     if (mounted) {
       setState(() {
-        _isPro = isPro;
         if (data != null) {
           _aliveInterval  = data['alive_interval_hours'] ?? 24;
           _gracePeriod    = data['grace_hours'] ?? 2;
@@ -89,10 +80,6 @@ class _IntervalsScreenState extends State<IntervalsScreen> {
     } else {
       setState(() => _errorMsg = result['message'] ?? 'Failed to save settings.');
     }
-  }
-
-  void _showProModal() {
-    ProUpgradeModal.show(context, 'Shorter check-in intervals (6h, 12h) require LastWish PRO.');
   }
 
   @override
@@ -223,30 +210,12 @@ class _IntervalsScreenState extends State<IntervalsScreen> {
           icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white54),
           style: const TextStyle(color: Colors.white, fontSize: 14),
           onChanged: (v) {
-            final opt = _aliveOptions.firstWhere((o) => o['hours'] == v);
-            if (opt['pro'] == true && !_isPro) { _showProModal(); return; }
             setState(() => _aliveInterval = v!);
           },
-          items: _aliveOptions.map((o) {
-            final isPro = o['pro'] == true;
-            return DropdownMenuItem<int>(
-              value: o['hours'] as int,
-              child: Row(children: [
-                Expanded(child: Text(o['label'] as String,
-                    style: TextStyle(color: isPro ? Colors.white38 : Colors.white))),
-                if (isPro)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFC857).withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: const Color(0xFFFFC857).withOpacity(0.4)),
-                    ),
-                    child: const Text('PRO', style: TextStyle(color: Color(0xFFFFC857), fontSize: 10, fontWeight: FontWeight.bold)),
-                  ),
-              ]),
-            );
-          }).toList(),
+          items: _aliveOptions.map((o) => DropdownMenuItem<int>(
+                value: o['hours'] as int,
+                child: Text(o['label'] as String),
+              )).toList(),
         ),
       ),
     );

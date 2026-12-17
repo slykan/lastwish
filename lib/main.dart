@@ -9,7 +9,6 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/splash_screen.dart';
-import 'services/revenue_cat_service.dart';
 
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
     FlutterLocalNotificationsPlugin();
@@ -102,11 +101,6 @@ void main() async {
     debugPrint('Firebase.initializeApp ERROR: $e');
   }
 
-  try {
-    await RevenueCatService.init();
-  } catch (e) {
-    debugPrint('RevenueCatService.init ERROR: $e');
-  }
 
   // Setup local notifications channel
   try {

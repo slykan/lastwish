@@ -574,19 +574,6 @@ class ApiService {
     }
   }
 
-  // ================= PRO STATUS SYNC =================
-  static Future<void> syncProStatus({required bool isPro}) async {
-    try {
-      await http.post(
-        Uri.parse("$baseUrl/pro-status"),
-        headers: await getHeaders(),
-        body: jsonEncode({'is_pro': isPro}),
-      ).timeout(const Duration(seconds: 10));
-    } catch (e) {
-      print("SYNC PRO STATUS ERROR: $e");
-    }
-  }
-
   // ================= RING PROTECTED =================
   static Future<Map<String, dynamic>> ringProtected(int userId) async {
     try {

@@ -831,7 +831,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       children: List.generate(7, (i) {
         final day = i + 1;
         final selected = _willDays == day;
-        final isFree = day == 7;
         return GestureDetector(
           onTap: () => setState(() => _willDays = day),
           child: Container(
@@ -856,16 +855,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     color: selected ? const Color(0xFF9D4CFF) : Colors.white70,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  isFree ? 'free' : 'PRO',
-                  style: TextStyle(
-                    color: isFree
-                        ? const Color(0xFF5BFF6A).withOpacity(0.7)
-                        : const Color(0xFFFFC857).withOpacity(0.8),
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -944,7 +933,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   granted: _backgroundGranted,
                   onGrant: _backgroundGranted ? null : _openAppSettings,
                   buttonLabel: _backgroundGranted ? null : 'Continue',
-                  isPro: true,
                 ),
                 const SizedBox(height: 32),
               ],
@@ -1187,7 +1175,6 @@ class _PermissionRow extends StatelessWidget {
   final bool granted;
   final VoidCallback? onGrant;
   final String? buttonLabel;
-  final bool isPro;
 
   const _PermissionRow({
     required this.icon,
@@ -1196,7 +1183,6 @@ class _PermissionRow extends StatelessWidget {
     required this.granted,
     this.onGrant,
     this.buttonLabel,
-    this.isPro = false,
   });
 
   @override
@@ -1232,17 +1218,6 @@ class _PermissionRow extends StatelessWidget {
                         color: granted ? const Color(0xFF2ECC71) : Colors.white,
                         fontSize: 14, fontWeight: FontWeight.w600,
                       )),
-                      if (isPro) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFC857).withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text('PRO', style: TextStyle(color: Color(0xFFFFC857), fontSize: 9, fontWeight: FontWeight.w700)),
-                        ),
-                      ],
                     ]),
                     const SizedBox(height: 4),
                     Text(description, style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12, height: 1.5)),

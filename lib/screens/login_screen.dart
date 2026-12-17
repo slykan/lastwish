@@ -3,7 +3,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import '../services/api_service.dart';
-import '../services/revenue_cat_service.dart';
 import '../services/google_auth_service.dart';
 import '../services/apple_auth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -65,13 +64,6 @@ class _LoginScreenState extends State<LoginScreen> {
       final fcmToken = await FirebaseMessaging.instance.getToken();
       if (fcmToken != null) await ApiService.saveFcmToken(fcmToken);
     } catch (e) { print("FCM token error: $e"); }
-
-    final userId = result['user']?['id']?.toString() ?? result['id']?.toString();
-    if (userId != null) {
-      await RevenueCatService.identify(userId);
-      final isPro = await RevenueCatService.isPro();
-      await ApiService.syncProStatus(isPro: isPro);
-    }
 
     final onboardingDone = prefs.getBool('onboarding_done') ?? false;
     if (!mounted) return;

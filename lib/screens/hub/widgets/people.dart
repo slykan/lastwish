@@ -5,7 +5,6 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../services/api_service.dart';
-import '../../../widgets/pro_upgrade_modal.dart';
 
 class PeopleYouProtect extends StatelessWidget {
   final List<Map<String, dynamic>>? protectedPeople;
@@ -219,10 +218,6 @@ class _PersonCardState extends State<_PersonCard> {
     if (!mounted) return;
     setState(() => _ringing = false);
 
-    if (result['upgrade_required'] == true) {
-      ProUpgradeModal.show(context, 'Ring alarm is a PRO feature.');
-      return;
-    }
 
     final ok = result['success'] == true;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(

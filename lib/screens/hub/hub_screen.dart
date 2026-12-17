@@ -18,8 +18,6 @@ import 'package:lastwish/screens/profile_screen.dart';
 import 'package:lastwish/screens/settings_screen.dart';
 import 'package:lastwish/screens/intervals_screen.dart';
 import 'package:lastwish/screens/about_screen.dart';
-import 'package:lastwish/services/revenue_cat_service.dart';
-import 'package:lastwish/widgets/pro_upgrade_modal.dart';
 import 'package:geolocator/geolocator.dart';
 
 class HubScreen extends StatefulWidget {
@@ -41,7 +39,6 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
   bool hasGuardian = false;
   bool flash = false;
   String userName = 'Protected user';
-  bool _isPro = false;
 
   Map<String, dynamic>? userData;
   Map<String, dynamic>? statusData;
@@ -240,7 +237,6 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
     try {
       final user = await ApiService.getUser();
       final status = await ApiService.getStatus();
-      final isPro = await RevenueCatService.isPro();
       final settings = await ApiService.fetchSettings();
 
       final guardiansApi = await ApiService.fetchGuardians();
@@ -251,7 +247,6 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
         userData = user;
         statusData = status;
         willText = (settings?['will_text'] ?? '').toString().trim().isEmpty ? null : settings?['will_text']?.toString().trim();
-        _isPro = isPro || (user?['is_pro'] == true) || (user?['is_pro'] == 1);
         userName = user?['name'] ?? 'Protected user';
         hasGuardian = user?['has_guardian'] == true;
         totalSeconds = status?['total_seconds'] ?? 86400;
@@ -642,10 +637,6 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
                             if (ok) _loadData();
                           },
                           onLocate: (person) async {
-                            if (!_isPro) {
-                              ProUpgradeModal.show(context, 'Location request is a PRO feature. Upgrade to unlock.');
-                              return;
-                            }
                             final id = person['id'];
                             if (id == null) return;
                             await ApiService.requestLocation(id);

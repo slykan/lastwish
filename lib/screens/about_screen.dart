@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import '../services/revenue_cat_service.dart';
-import '../widgets/pro_upgrade_modal.dart';
 
 class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key});
@@ -11,9 +9,7 @@ class AboutScreen extends StatefulWidget {
 }
 
 class _AboutScreenState extends State<AboutScreen> {
-  bool _isPro = false;
   bool _loading = true;
-  bool _restoring = false;
   String _version = '';
 
   @override
@@ -23,26 +19,12 @@ class _AboutScreenState extends State<AboutScreen> {
   }
 
   Future<void> _load() async {
-    final isPro = await RevenueCatService.isPro();
     final info = await PackageInfo.fromPlatform();
     if (mounted) {
       setState(() {
-        _isPro = isPro;
         _version = info.version;
         _loading = false;
       });
-    }
-  }
-
-  Future<void> _restore() async {
-    setState(() => _restoring = true);
-    final isPro = await RevenueCatService.restore();
-    if (mounted) {
-      setState(() { _isPro = isPro; _restoring = false; });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(isPro ? 'PRO restored successfully!' : 'No active PRO subscription found.'),
-        backgroundColor: isPro ? Colors.green : Colors.orange,
-      ));
     }
   }
 
@@ -110,105 +92,30 @@ class _AboutScreenState extends State<AboutScreen> {
 
                   const SizedBox(height: 14),
 
-                  // PRO status card
+                  // Free plan card
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: _isPro
-                          ? const Color(0xFFFFC857).withOpacity(0.08)
-                          : Colors.white.withOpacity(0.05),
+                      color: const Color(0xFF2ECC71).withOpacity(0.08),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: _isPro
-                            ? const Color(0xFFFFC857).withOpacity(0.3)
-                            : Colors.white.withOpacity(0.08),
-                      ),
+                      border: Border.all(color: const Color(0xFF2ECC71).withOpacity(0.3)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(children: [
-                              Icon(
-                                _isPro ? Icons.workspace_premium : Icons.lock_outline,
-                                color: _isPro ? const Color(0xFFFFC857) : Colors.white54,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                _isPro ? 'PRO Plan' : 'Free Plan',
-                                style: TextStyle(
-                                  color: _isPro ? const Color(0xFFFFC857) : Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ]),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: _isPro
-                                    ? const Color(0xFFFFC857).withOpacity(0.15)
-                                    : Colors.white.withOpacity(0.07),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                _isPro ? 'ACTIVE' : 'FREE',
-                                style: TextStyle(
-                                  color: _isPro ? const Color(0xFFFFC857) : Colors.white38,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.8,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                        const Row(children: [
+                          Icon(Icons.favorite_outline, color: Color(0xFF2ECC71), size: 20),
+                          SizedBox(width: 8),
+                          Text('Free for everyone',
+                              style: TextStyle(color: Color(0xFF2ECC71), fontSize: 16, fontWeight: FontWeight.bold)),
+                        ]),
                         const SizedBox(height: 12),
-                        if (_isPro) ...[
-                          _featureRow('Unlimited guardians', true),
-                          _featureRow('Short check-in intervals (6h, 12h)', true),
-                          _featureRow('Ring alert feature', true),
-                          _featureRow('Unlimited protected persons', true),
-                        ] else ...[
-                          _featureRow('1 guardian', true),
-                          _featureRow('Check-in intervals from 24h+', true),
-                          _featureRow('Short intervals (6h, 12h)', false),
-                          _featureRow('Ring alert feature', false),
-                          _featureRow('Unlimited guardians', false),
-                        ],
-                        if (!_isPro) ...[
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFFFFC857),
-                                foregroundColor: Colors.black,
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                              onPressed: () async {
-                                final upgraded = await ProUpgradeModal.show(context, 'Upgrade to LastWish PRO');
-                                if (upgraded == true) _load();
-                              },
-                              child: const Text('Upgrade to PRO', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          SizedBox(
-                            width: double.infinity,
-                            child: TextButton(
-                              onPressed: _restoring ? null : _restore,
-                              child: _restoring
-                                  ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white54))
-                                  : Text('Restore Purchase', style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 13)),
-                            ),
-                          ),
-                        ],
+                        _featureRow('Unlimited guardians'),
+                        _featureRow('Unlimited protected persons'),
+                        _featureRow('All check-in intervals (6h to 7 days)'),
+                        _featureRow('Ring alarm and Live Locate'),
+                        _featureRow('No subscriptions, no payments'),
                       ],
                     ),
                   ),
@@ -220,17 +127,13 @@ class _AboutScreenState extends State<AboutScreen> {
     );
   }
 
-  Widget _featureRow(String text, bool available) {
+  Widget _featureRow(String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(children: [
-        Icon(
-          available ? Icons.check_circle_outline : Icons.cancel_outlined,
-          color: available ? Colors.greenAccent : Colors.white24,
-          size: 16,
-        ),
+        const Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 16),
         const SizedBox(width: 8),
-        Text(text, style: TextStyle(color: available ? Colors.white70 : Colors.white24, fontSize: 13)),
+        Expanded(child: Text(text, style: const TextStyle(color: Colors.white70, fontSize: 13))),
       ]),
     );
   }

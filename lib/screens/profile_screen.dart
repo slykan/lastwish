@@ -589,7 +589,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       children: List.generate(7, (i) {
         final day = i + 1;
         final selected = _willDays == day;
-        final isFree = day == 7;
         return GestureDetector(
           onTap: () => setState(() => _willDays = day),
           child: Container(
@@ -616,23 +615,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                if (!isFree)
-                  Text(
-                    'PRO',
-                    style: TextStyle(
-                      color: const Color(0xFFFFC857).withOpacity(0.8),
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  )
-                else
-                  Text(
-                    'free',
-                    style: TextStyle(
-                      color: const Color(0xFF5BFF6A).withOpacity(0.7),
-                      fontSize: 9,
-                    ),
-                  ),
               ],
             ),
           ),
