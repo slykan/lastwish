@@ -248,8 +248,21 @@ class _ActivityWidgetState extends State<ActivityWidget> {
                               ),
                             ),
                           )
-                        : _SafeMap(
-                            markers: markers,
+                        : Stack(
+                            children: [
+                              _SafeMap(markers: markers),
+                              Positioned(
+                                top: 8,
+                                right: 8,
+                                child: _RoundMapButton(
+                                  icon: Icons.fullscreen,
+                                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                                    fullscreenDialog: true,
+                                    builder: (_) => _FullscreenActivityMap(markers: markers),
+                                  )),
+                                ),
+                              ),
+                            ],
                           ),
                   ),
                 ),
@@ -384,9 +397,11 @@ class _TrianglePainter extends CustomPainter {
 
 class _SafeMap extends StatefulWidget {
   final List<Marker> markers;
+  final MapController? controller;
 
   const _SafeMap({
     required this.markers,
+    this.controller,
   });
 
   @override
@@ -430,6 +445,7 @@ class _SafeMapState extends State<_SafeMap> {
     }
 
     return FlutterMap(
+      mapController: widget.controller,
       options: options,
       children: [
         TileLayer(
@@ -438,6 +454,94 @@ class _SafeMapState extends State<_SafeMap> {
         ),
         MarkerLayer(markers: widget.markers),
       ],
+    );
+  }
+}
+
+class _RoundMapButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _RoundMapButton({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black.withOpacity(0.5),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Icon(icon, color: Colors.white, size: 20),
+        ),
+      ),
+    );
+  }
+}
+
+class _FullscreenActivityMap extends StatefulWidget {
+  final List<Marker> markers;
+
+  const _FullscreenActivityMap({required this.markers});
+
+  @override
+  State<_FullscreenActivityMap> createState() => _FullscreenActivityMapState();
+}
+
+class _FullscreenActivityMapState extends State<_FullscreenActivityMap> {
+  final MapController _map = MapController();
+
+  void _zoomBy(double delta) {
+    final camera = _map.camera;
+    _map.move(camera.center, (camera.zoom + delta).clamp(3.0, 18.0));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF1A1330),
+      body: Stack(
+        children: [
+          _SafeMap(markers: widget.markers, controller: _map),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  _RoundMapButton(icon: Icons.close, onTap: () => Navigator.of(context).pop()),
+                  const SizedBox(width: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.5),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text(
+                      'Recent activity',
+                      style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            right: 16,
+            bottom: 32,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  _RoundMapButton(icon: Icons.add, onTap: () => _zoomBy(1)),
+                  const SizedBox(height: 10),
+                  _RoundMapButton(icon: Icons.remove, onTap: () => _zoomBy(-1)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

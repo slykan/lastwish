@@ -180,24 +180,34 @@ class _GuardianRowState extends State<_GuardianRow> {
                 ),
                 const SizedBox(width: 8),
               ],
-              ElevatedButton.icon(
-                onPressed: _removing ? null : _confirm,
-                icon: _removing
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.red),
-                      )
-                    : const Icon(Icons.close, size: 16),
-                label: const Text('Remove'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red.withOpacity(0.18),
-                  foregroundColor: Colors.red,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  textStyle: const TextStyle(fontSize: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+              const Spacer(),
+              Material(
+                color: Colors.red.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(8),
+                child: InkWell(
+                  onTap: _removing ? null : _confirm,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.red.withOpacity(0.35)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _removing
+                            ? const SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(strokeWidth: 1.5, color: Color(0xFFFF5E5E)),
+                              )
+                            : const Icon(Icons.close, size: 13, color: Color(0xFFFF5E5E)),
+                        const SizedBox(width: 5),
+                        const Text('Remove',
+                            style: TextStyle(color: Color(0xFFFF5E5E), fontSize: 11, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -12,7 +12,6 @@ import 'package:lastwish/screens/hub/widgets/guardians.dart';
 import 'package:lastwish/screens/hub/widgets/acivity.dart';
 import 'package:lastwish/screens/hub/widgets/account_menu.dart';
 import 'package:lastwish/screens/hub/widgets/invites.dart';
-import 'package:lastwish/screens/hub/widgets/invite_dialog.dart';
 import 'package:lastwish/screens/hub/widgets/sent_invites.dart';
 import 'package:lastwish/screens/profile_screen.dart';
 import 'package:lastwish/screens/settings_screen.dart';
