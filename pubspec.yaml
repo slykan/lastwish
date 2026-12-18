@@ -2,7 +2,7 @@ name: lastwish
 description: "LastWish mobile app"
 publish_to: 'none'
 
-version: 1.0.30+45
+version: 1.0.31+46
 
 environment:
   sdk: ^3.11.1
@@ -48,9 +48,11 @@ flutter_native_splash:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/logo.png"
+  image_path: "assets/icon.png"
+  adaptive_icon_background: "#01062f"
+  adaptive_icon_foreground: "assets/icon_foreground.png"
   min_sdk_android: 21
   remove_alpha_ios: true
-  background_color_ios: "#0f172a"
+  background_color_ios: "#01062f"
   web:
     generate: false
