@@ -176,6 +176,12 @@ class FallDetectionService : Service(), SensorEventListener {
         measureSamples.clear()
         measureStartNs = android.os.SystemClock.elapsedRealtimeNanos()
         measureEnd = System.currentTimeMillis() + MEASURE_MS
+        // neki mobiteli (Honor) uspavaju senzor kad se ugasi ekran: za vrijeme mjerenja drži CPU budnim
+        try {
+            (getSystemService(POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LastWish:measure")
+                .acquire(MEASURE_MS + 5_000)
+        } catch (_: Exception) {}
         getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).edit().remove("flutter.fall_measure_result").apply()
         try { vibrator().vibrate(VibrationEffect.createOneShot(250, VibrationEffect.DEFAULT_AMPLITUDE)) } catch (_: Exception) {}
         handler.postDelayed({

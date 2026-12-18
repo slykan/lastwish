@@ -10,9 +10,9 @@ import kotlin.math.sqrt
 /**
  * Algoritam detekcije pada (v2), isti za stvarnu detekciju i za testno mjerenje.
  *
- * 1. Slobodni pad: |a| < 0,6 g barem 120 ms (trzaj ruke traje kraće; pad tijela 0,3–0,6 s,
- *    a zbog rotacije i koljena mobitel ne izmjeri čistih 0 g).
- * 2. Udarac: |a| > 2,5 g unutar 1 s nakon slobodnog pada, ili sam > 7 g.
+ * 1. Padanje: |a| < 0,65 g bilo kad u zadnjoj 1 s prije udarca. Stvarni pad naprijed (mjerenje
+ *    18.12.2026, Honor, mob u džepu) nije čisti slobodni pad: ~1 s 0,7–0,9 g, ispod 0,6 g samo 50 ms.
+ * 2. Udarac: |a| > 2,5 g unutar 1 s nakon padanja, ili sam > 5 g (pad na madrac je bio 6,5 g).
  * 3. Prvih 1,5 s nakon udarca se preskače (odbijanje, kotrljanje), pa 1,5–4,5 s mora mirovati.
  * 4. Pad = mirovanje + (promjena položaja mobitela ≥ 35° ILI udarac ≥ 3,5 g).
  *    Mobitel u džepu se pri padu okrene; mobitel podignut i spušten na stol ostane isti.
@@ -21,14 +21,13 @@ class FallAlgo {
 
     companion object {
         const val G = 9.81f
-        const val FREE_FALL = 0.6f * G
-        const val FREE_FALL_MIN_NS = 120_000_000L
+        const val LOW = 0.65f * G
         const val IMPACT = 2.5f * G
         const val IMPACT_WINDOW_NS = 1_000_000_000L
-        const val HARD_IMPACT = 7.0f * G
+        const val HARD_IMPACT = 5.0f * G
         const val SKIP_NS = 1_500_000_000L
         const val STILL_END_NS = 4_500_000_000L
-        const val STILL_SD = 0.6
+        const val STILL_SD = 0.8          // osoba na madracu diše i miče se (izmjereno 0,58)
         const val MIN_ANGLE = 35.0
         const val STRONG_IMPACT = 3.5f * G
     }
@@ -49,10 +48,10 @@ class FallAlgo {
     // položaj mobitela dok miruje (niskopropusni filtar), za usporedbu prije/poslije
     private var stable: FloatArray? = null
 
-    private var ffStart = 0L
-    private var ffMin = 99f
-    private var ffCandidateVec: FloatArray? = null
-    private var ffEnd = 0L
+    private var lowNs = 0L             // zadnji uzorak ispod LOW
+    private var lowFirstNs = 0L        // početak niza "padanja" (za trajanje)
+    private var lowMin = 99f
+    private var lowVec: FloatArray? = null
     private var ffDur = 0L
     private var ffMinKept = 99f
     private var preVec: FloatArray? = null
@@ -67,7 +66,7 @@ class FallAlgo {
     private var sm = 0.0; private var smm = 0.0; private var n = 0
 
     fun reset() {
-        ffStart = 0; ffEnd = 0; impactNs = 0; ffCandidateVec = null; preVec = null
+        lowNs = 0; lowFirstNs = 0; impactNs = 0; lowVec = null; preVec = null
     }
 
     /** Vraća procijenjeni događaj kad završi mjerenje mirovanja nakon udarca, inače null. */
@@ -80,20 +79,18 @@ class FallAlgo {
                 stable = if (s == null) floatArrayOf(x, y, z)
                 else floatArrayOf(s[0] + 0.1f * (x - s[0]), s[1] + 0.1f * (y - s[1]), s[2] + 0.1f * (z - s[2]))
             }
-            if (m < FREE_FALL) {
-                if (ffStart == 0L) { ffStart = t; ffMin = m; ffCandidateVec = stable?.copyOf() } else ffMin = min(ffMin, m)
-            } else {
-                if (ffStart > 0 && t - ffStart >= FREE_FALL_MIN_NS) {
-                    ffEnd = t; ffDur = t - ffStart; ffMinKept = ffMin; preVec = ffCandidateVec
-                }
-                ffStart = 0
+            if (m < LOW) {
+                // novi niz padanja: zapamti položaj prije njega
+                if (lowNs == 0L || t - lowNs > IMPACT_WINDOW_NS) { lowFirstNs = t; lowMin = m; lowVec = stable?.copyOf() }
+                lowNs = t
+                lowMin = min(lowMin, m)
             }
-            val afterFf = ffEnd > 0 && t - ffEnd < IMPACT_WINDOW_NS
+            val afterFf = lowNs > 0 && t - lowNs < IMPACT_WINDOW_NS
             if ((m > IMPACT && afterFf) || m > HARD_IMPACT) {
                 impactNs = t
                 peak = m
                 if (afterFf) {
-                    gapNs = t - ffEnd
+                    gapNs = t - lowNs; ffDur = lowNs - lowFirstNs; ffMinKept = lowMin; preVec = lowVec ?: stable?.copyOf()
                 } else {
                     gapNs = -1; ffDur = 0; ffMinKept = m; preVec = stable?.copyOf()
                 }
@@ -128,7 +125,7 @@ class FallAlgo {
             gapMs = if (gapNs < 0) -1 else (gapNs / 1_000_000).toInt(), stillSd = sd, stillAvgG = avg / G,
             angle = angle, stillN = n, trigger = trigger, reason = reason, atMs = (impactNs - t0) / 1_000_000,
         )
-        impactNs = 0; ffEnd = 0; ffStart = 0
+        impactNs = 0; lowNs = 0
         return ev
     }
 
