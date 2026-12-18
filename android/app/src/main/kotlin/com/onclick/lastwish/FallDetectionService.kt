@@ -37,9 +37,12 @@ import kotlin.math.sqrt
 
 /**
  * Detekcija pada (Android): foreground servis sluša akcelerometar.
- * Pad = slobodni pad (< 0,6 g) pa udarac (> 2,5 g) unutar 1 s, ili vrlo jak udarac (> 4 g),
- * a zatim ~2 s mirovanja. Tada 30 s odbrojava uz alarm i vibraciju; "I'M OK" prekida,
- * inače se šalje SOS (reason = fall) svim skrbnicima, s lokacijom.
+ * Pad = slobodni pad (< 0,5 g) koji traje barem 200 ms, pa udarac (> 3 g) unutar 0,8 s,
+ * ili iznimno jak udarac (> 7 g); zatim 1,5–4,5 s potpunog mirovanja.
+ * Ne smatra se padom ako korisnik u međuvremenu upali ekran ili otključa mobitel
+ * (npr. podigne ga sa stola), ni ako se mobitel puni.
+ * Tada 30 s odbrojava: prvih 10 s samo vibracija i obavijest, zatim i zvuk alarma.
+ * "I'M OK" prekida, inače se šalje SOS (reason = fall) svim skrbnicima, s lokacijom.
  */
 class FallDetectionService : Service(), SensorEventListener {
 
@@ -57,9 +60,12 @@ class FallDetectionService : Service(), SensorEventListener {
         private const val COUNTDOWN_S = 30
 
         private const val G = 9.81f
-        private const val FREE_FALL = 0.6f * G
-        private const val IMPACT = 2.5f * G
-        private const val HARD_IMPACT = 4.0f * G
+        private const val FREE_FALL = 0.5f * G
+        private const val FREE_FALL_MIN_NS = 200_000_000L      // trzaj ruke traje kraće, pad tijela 0,3–0,6 s
+        private const val IMPACT = 3.0f * G
+        private const val IMPACT_WINDOW_NS = 800_000_000L
+        private const val HARD_IMPACT = 7.0f * G
+        private const val QUIET_S = 10                        // prvih 10 s odbrojavanja bez zvuka
         private const val API = "https://alivecheck.app/api"
 
         @Volatile var running = false
@@ -81,8 +87,11 @@ class FallDetectionService : Service(), SensorEventListener {
     private var ringtone: Ringtone? = null
 
     // stanje detekcije (vrijeme iz event.timestamp, ns)
-    private var freeFallNs = 0L
+    private var freeFallStartNs = 0L   // početak trenutnog slobodnog pada
+    private var freeFallNs = 0L        // kraj zadnjeg dovoljno dugog slobodnog pada
     private var impactNs = 0L
+    private var screenOnAtImpact = false
+    private var soundStarted = false
     private var stillSum = 0.0
     private var stillSumSq = 0.0
     private var stillN = 0
@@ -146,30 +155,54 @@ class FallDetectionService : Service(), SensorEventListener {
         if (countdownEnd > 0 || System.currentTimeMillis() < cooldownUntil) return
 
         if (impactNs == 0L) {
-            if (m < FREE_FALL) freeFallNs = t
-            val nakonSlobodnogPada = freeFallNs > 0 && t - freeFallNs < 1_000_000_000L
+            // slobodni pad se broji samo ako traje dovoljno dugo
+            if (m < FREE_FALL) {
+                if (freeFallStartNs == 0L) freeFallStartNs = t
+            } else {
+                if (freeFallStartNs > 0 && t - freeFallStartNs >= FREE_FALL_MIN_NS) freeFallNs = t
+                freeFallStartNs = 0
+            }
+            val nakonSlobodnogPada = freeFallNs > 0 && t - freeFallNs < IMPACT_WINDOW_NS
             if ((m > IMPACT && nakonSlobodnogPada) || m > HARD_IMPACT) {
                 impactNs = t
+                screenOnAtImpact = screenOn()
                 stillSum = 0.0; stillSumSq = 0.0; stillN = 0
             }
             return
         }
 
         val nakon = t - impactNs
-        if (nakon < 1_000_000_000L) return          // prva sekunda nakon udarca: odbijanje, kotrljanje
-        if (nakon < 3_000_000_000L) {               // 1–3 s: mjeri se mirovanje
+        if (nakon < 1_500_000_000L) return          // prvih 1,5 s nakon udarca: odbijanje, kotrljanje
+        if (nakon < 4_500_000_000L) {               // 1,5–4,5 s: mjeri se mirovanje
             stillSum += m; stillSumSq += m * m; stillN++
             return
         }
-        // procjena mirovanja
-        if (stillN >= 10) {
+        // procjena: mobitel mora potpuno mirovati (u ruci se uvijek malo miče)
+        if (stillN >= 20) {
             val avg = stillSum / stillN
             val sd = sqrt((stillSumSq / stillN - avg * avg).coerceAtLeast(0.0))
-            if (sd < 1.2 && avg > 0.7 * G && avg < 1.3 * G) {
+            if (sd < 0.45 && avg > 0.8 * G && avg < 1.2 * G && !userIsUsingPhone()) {
                 handler.post { startCountdown() }
             }
         }
-        impactNs = 0; freeFallNs = 0
+        impactNs = 0; freeFallNs = 0; freeFallStartNs = 0
+    }
+
+    private fun screenOn(): Boolean =
+        try { (getSystemService(POWER_SERVICE) as PowerManager).isInteractive } catch (_: Exception) { false }
+
+    /** Korisnik je upalio ekran nakon udarca, otključao mobitel ili ga puni: to nije pad. */
+    private fun userIsUsingPhone(): Boolean {
+        val on = screenOn()
+        if (on && !screenOnAtImpact) return true
+        try {
+            val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
+            if (on && !km.isKeyguardLocked) return true
+        } catch (_: Exception) {}
+        try {
+            if ((getSystemService(BATTERY_SERVICE) as BatteryManager).isCharging) return true
+        } catch (_: Exception) {}
+        return false
     }
 
     // ───────────── odbrojavanje ─────────────
@@ -182,6 +215,8 @@ class FallDetectionService : Service(), SensorEventListener {
                 sendAlert()
                 return
             }
+            // prvih 10 s samo vibracija (lažni alarm u kafiću ne zvoni), zatim i zvuk
+            if (!soundStarted && left <= COUNTDOWN_S - QUIET_S) { soundStarted = true; startSound() }
             showAlarm(left)
             handler.postDelayed(this, 1000)
         }
@@ -190,7 +225,8 @@ class FallDetectionService : Service(), SensorEventListener {
     private fun startCountdown() {
         if (countdownEnd > 0) return
         countdownEnd = System.currentTimeMillis() + COUNTDOWN_S * 1000L
-        startAlarm()
+        soundStarted = false
+        startVibration()
         handler.post(tick)
     }
 
@@ -263,7 +299,14 @@ class FallDetectionService : Service(), SensorEventListener {
 
     // ───────────── alarm (zvuk + vibracija) ─────────────
 
-    private fun startAlarm() {
+    private fun startVibration() {
+        try {
+            val pattern = longArrayOf(0, 800, 400)
+            vibrator().vibrate(VibrationEffect.createWaveform(pattern, 0))
+        } catch (_: Exception) {}
+    }
+
+    private fun startSound() {
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
@@ -272,10 +315,6 @@ class FallDetectionService : Service(), SensorEventListener {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
                 play()
             }
-        } catch (_: Exception) {}
-        try {
-            val pattern = longArrayOf(0, 800, 400)
-            vibrator().vibrate(VibrationEffect.createWaveform(pattern, 0))
         } catch (_: Exception) {}
     }
 
