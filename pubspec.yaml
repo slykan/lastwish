@@ -2,7 +2,7 @@ name: lastwish
 description: "LastWish mobile app"
 publish_to: 'none'
 
-version: 1.0.31+46
+version: 1.0.32+47
 
 environment:
   sdk: ^3.11.1
@@ -24,6 +24,9 @@ dependencies:
   sign_in_with_apple: ^6.1.0
   flutter_local_notifications: ^18.0.0
   package_info_plus: ^8.0.0
+  battery_plus: ^7.1.2
+  quick_actions: ^1.1.1
+  home_widget: ^0.11.0
 
 dev_dependencies:
   flutter_test:

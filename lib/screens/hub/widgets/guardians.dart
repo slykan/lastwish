@@ -1,17 +1,86 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../services/api_service.dart';
 
 class GuardiansWidget extends StatelessWidget {
   final List<Map<String, dynamic>>? guardians;
   final VoidCallback? onInviteGuardian;
   final void Function(Map<String, dynamic>)? onRemoveGuardian;
 
+  /// 0 = svi skrbnici odjednom, inače sljedeći svakih N minuta (redoslijed s popisa)
+  final int escalationMinutes;
+  final VoidCallback? onChanged;
+
   const GuardiansWidget({
     super.key,
     this.guardians,
     this.onInviteGuardian,
     this.onRemoveGuardian,
+    this.escalationMinutes = 0,
+    this.onChanged,
   });
+
+  static const Map<int, String> _opcije = {
+    0: 'All guardians at once',
+    15: 'One by one, every 15 min',
+    30: 'One by one, every 30 min',
+    60: 'One by one, every hour',
+    120: 'One by one, every 2 hours',
+  };
+
+  Future<void> _move(List<Map<String, dynamic>> list, int from, int to) async {
+    if (to < 0 || to >= list.length) return;
+    final ids = list.map((g) => (g['relationship_id'] as num).toInt()).toList();
+    final id = ids.removeAt(from);
+    ids.insert(to, id);
+    if (await ApiService.saveGuardianOrder(ids)) onChanged?.call();
+  }
+
+  Widget _alertOrder(BuildContext context) {
+    final v = _opcije.containsKey(escalationMinutes) ? escalationMinutes : 0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('If you miss a check-in, alert:',
+              style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 12.5)),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.07),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<int>(
+                value: v,
+                isExpanded: true,
+                dropdownColor: const Color(0xFF2A1F50),
+                style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                iconEnabledColor: Colors.white70,
+                items: _opcije.entries
+                    .map((e) => DropdownMenuItem<int>(value: e.key, child: Text(e.value)))
+                    .toList(),
+                onChanged: (n) async {
+                  if (n == null || n == v) return;
+                  if (await ApiService.saveEscalation(n)) onChanged?.call();
+                },
+              ),
+            ),
+          ),
+          if (v > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Guardian #1 is alerted first. If nobody taps "I\'m handling it", the next one is alerted. Use the arrows to change the order.',
+                style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 11.5, height: 1.35),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +111,7 @@ class GuardiansWidget extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
+          if (list.length >= 2) _alertOrder(context),
           if (list.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
@@ -60,10 +130,16 @@ class GuardiansWidget extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
-                children: list.map((g) => _GuardianRow(
-                  guardian: g,
-                  onRemove: onRemoveGuardian,
-                )).toList(),
+                children: [
+                  for (var i = 0; i < list.length; i++)
+                    _GuardianRow(
+                      guardian: list[i],
+                      onRemove: onRemoveGuardian,
+                      redniBroj: list.length >= 2 && escalationMinutes > 0 ? i + 1 : null,
+                      onUp: i > 0 ? () => _move(list, i, i - 1) : null,
+                      onDown: i < list.length - 1 ? () => _move(list, i, i + 1) : null,
+                    ),
+                ],
               ),
             ),
         ],
@@ -75,8 +151,11 @@ class GuardiansWidget extends StatelessWidget {
 class _GuardianRow extends StatefulWidget {
   final Map<String, dynamic> guardian;
   final void Function(Map<String, dynamic>)? onRemove;
+  final int? redniBroj;
+  final VoidCallback? onUp;
+  final VoidCallback? onDown;
 
-  const _GuardianRow({required this.guardian, this.onRemove});
+  const _GuardianRow({required this.guardian, this.onRemove, this.redniBroj, this.onUp, this.onDown});
 
   @override
   State<_GuardianRow> createState() => _GuardianRowState();
@@ -129,14 +208,39 @@ class _GuardianRowState extends State<_GuardianRow> {
         children: [
           Row(
             children: [
-              Icon(Icons.person_outline, size: 16, color: Colors.white60),
-              const SizedBox(width: 6),
-              Text(name, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)),
+              if (widget.redniBroj != null) ...[
+                Container(
+                  width: 22, height: 22,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: Color(0xFF9B7FE4), shape: BoxShape.circle),
+                  child: Text('${widget.redniBroj}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: 8),
+              ] else ...[
+                Icon(Icons.person_outline, size: 16, color: Colors.white60),
+                const SizedBox(width: 6),
+              ],
+              Flexible(child: Text(name, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500))),
               if (phone.isNotEmpty) ...[
                 const SizedBox(width: 8),
                 Icon(Icons.phone_android, size: 15, color: Colors.white),
                 const SizedBox(width: 2),
                 Text(phone, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ],
+              if (widget.redniBroj != null) ...[
+                const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.arrow_upward, size: 18, color: widget.onUp != null ? Colors.white70 : Colors.white24),
+                  onPressed: widget.onUp,
+                  tooltip: 'Move up',
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.arrow_downward, size: 18, color: widget.onDown != null ? Colors.white70 : Colors.white24),
+                  onPressed: widget.onDown,
+                  tooltip: 'Move down',
+                ),
               ],
             ],
           ),

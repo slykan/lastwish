@@ -123,7 +123,8 @@ mixin _Countdown<T extends StatefulWidget> on State<T> {
 
 Color _statusColor(String status, bool overdue) {
   final s = status.toUpperCase();
-  if (s == 'ALERT' || overdue) return const Color(0xFFFF5E5E);
+  if (s == 'PAUSED') return const Color(0xFF9B7FE4);
+  if (s == 'SOS' || s == 'ALERT' || overdue) return const Color(0xFFFF5E5E);
   if (s == 'GRACE') return const Color(0xFFFFC857);
   return const Color(0xFF5BFF6A);
 }
@@ -293,6 +294,7 @@ class _PersonCardState extends State<_PersonCard> with _Countdown {
                 ),
                 const SizedBox(height: 10),
                 _ProgressBlock(progress: progress, remaining: _remainingSeconds, overdue: isOverdue, grace: isGrace),
+                SafetyInfo(person: person, overdue: isOverdue),
               ],
             ),
           ),
@@ -727,6 +729,7 @@ class _PersonDetailScreenState extends State<_PersonDetailScreen> with _Countdow
                         ],
                       ],
                     ),
+                    SafetyInfo(person: _person, overdue: isOverdue, boxed: true),
                     const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.all(10),
@@ -1129,4 +1132,124 @@ class _TrianglePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TrianglePainter old) => old.color != color;
+}
+
+
+// ───────────────────────── SOS / pauza / preuzimam / baterija ─────────────────────────
+
+String _two(int n) => n.toString().padLeft(2, '0');
+String _fmtIso(String? iso) {
+  final d = iso == null ? null : DateTime.tryParse(iso)?.toLocal();
+  if (d == null) return '';
+  return '${_two(d.day)}.${_two(d.month)}. ${_two(d.hour)}:${_two(d.minute)}';
+}
+
+/// Ispod kartice osobe: SOS, pauza, tko je preuzeo uzbunu, baterija i gumb "I'm handling it".
+class SafetyInfo extends StatefulWidget {
+  final Map<String, dynamic> person;
+  final bool overdue;
+  final bool boxed;
+
+  const SafetyInfo({super.key, required this.person, required this.overdue, this.boxed = false});
+
+  @override
+  State<SafetyInfo> createState() => _SafetyInfoState();
+}
+
+class _SafetyInfoState extends State<SafetyInfo> {
+  String? _ackName;
+  bool _busy = false;
+
+  @override
+  void didUpdateWidget(SafetyInfo old) {
+    super.didUpdateWidget(old);
+    if (old.person['acknowledged_by'] != widget.person['acknowledged_by']) _ackName = null;
+  }
+
+  Future<void> _ack() async {
+    final id = (widget.person['id'] as num?)?.toInt();
+    if (id == null || _busy) return;
+    setState(() => _busy = true);
+    final name = await ApiService.acknowledge(id);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (name != null) _ackName = name;
+    });
+    if (name == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save. Try again.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.person;
+    final status = (p['status'] ?? '').toString().toUpperCase();
+    final sos = status == 'SOS';
+    final paused = status == 'PAUSED';
+    final alarm = sos || status == 'ALERT' || (widget.overdue && !paused);
+    final ackBy = _ackName ?? p['acknowledged_by']?.toString();
+    final ackMe = _ackName != null || p['acknowledged_by_me'] == true;
+    final battery = (p['battery_level'] as num?)?.toInt();
+    final charging = p['battery_charging'] == true;
+
+    final rows = <Widget>[];
+    void line(IconData icon, Color c, String t) => rows.add(Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(children: [
+            Icon(icon, size: 15, color: c),
+            const SizedBox(width: 6),
+            Expanded(child: Text(t, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600))),
+          ]),
+        ));
+
+    if (sos) line(Icons.sos, const Color(0xFFFF5E5E), 'SOS sent ${_fmtIso(p['sos_at']?.toString())} – needs help now!');
+    if (paused) line(Icons.pause_circle_outline, const Color(0xFF9B7FE4), 'Check-ins paused until ${_fmtIso(p['paused_until']?.toString())}');
+    if (ackBy != null && ackBy.isNotEmpty) {
+      line(Icons.handshake_outlined, const Color(0xFF5BFF6A), ackMe ? 'You are handling it' : '$ackBy is handling it');
+    }
+    if (battery != null) {
+      final low = battery <= 15 && !charging;
+      line(
+        charging ? Icons.battery_charging_full : (low ? Icons.battery_alert : Icons.battery_std),
+        low ? const Color(0xFFFFC857) : Colors.white54,
+        'Phone battery $battery %${charging ? ' (charging)' : ''} · ${_fmtIso(p['battery_at']?.toString())}',
+      );
+    }
+    if (alarm && (ackBy == null || ackBy.isEmpty)) {
+      rows.add(Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF22A06B),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: _busy ? null : _ack,
+            icon: _busy
+                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.handshake_outlined, size: 18),
+            label: const Text("I'm handling it", style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ),
+      ));
+    }
+
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: rows);
+    if (!widget.boxed) return content;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A1330).withOpacity(0.92),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withOpacity(0.1)),
+      ),
+      child: content,
+    );
+  }
 }

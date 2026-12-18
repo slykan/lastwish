@@ -18,6 +18,10 @@ import 'package:lastwish/screens/settings_screen.dart';
 import 'package:lastwish/screens/intervals_screen.dart';
 import 'package:lastwish/screens/about_screen.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:home_widget/home_widget.dart';
+import 'package:quick_actions/quick_actions.dart';
+import 'package:lastwish/services/quick_checkin.dart';
+import 'package:lastwish/screens/hub/widgets/safety_actions.dart';
 
 class HubScreen extends StatefulWidget {
   const HubScreen({super.key});
@@ -47,6 +51,10 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
   List<Map<String, dynamic>> guardians = [];
   List<Map<String, dynamic>> invites = [];
 
+  DateTime? pausedUntil;
+  bool sosActive = false;
+  int escalationMinutes = 0;
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +65,52 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowBackgroundLocationDisclosure();
     });
+    _setupQuickCheckin();
+  }
+
+  /// Prečac na ikoni ("I'm OK"), widget na početnom zaslonu, FCM token s verzijom aplikacije.
+  void _setupQuickCheckin() {
+    QuickCheckin.checkedIn.addListener(_onQuickCheckin);
+    try {
+      const qa = QuickActions();
+      qa.initialize((type) {
+        if (type == 'checkin') _quickCheckinFromShortcut();
+      });
+      qa.setShortcutItems(const [
+        ShortcutItem(type: 'checkin', localizedTitle: "I'm OK – check in", icon: 'ic_launcher'),
+      ]);
+    } catch (_) {}
+    try {
+      HomeWidget.registerInteractivityCallback(widgetBackgroundCallback);
+    } catch (_) {}
+    FirebaseMessaging.instance.getToken().then((t) {
+      if (t != null) ApiService.saveFcmToken(t);
+    }).catchError((_) {});
+  }
+
+  void _onQuickCheckin() {
+    if (!mounted) return;
+    _loadData();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Check-in successful ✓'),
+      backgroundColor: Color(0xFF1E7E34),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  Future<void> _quickCheckinFromShortcut() async {
+    final ok = await ApiService.checkIn();
+    if (!mounted) return;
+    if (ok) {
+      _onQuickCheckin();
+      QuickCheckin.updateWidget();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Check-in failed'),
+        backgroundColor: Color(0xFFFF5E5E),
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
   }
 
   @override
@@ -228,6 +282,7 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    QuickCheckin.checkedIn.removeListener(_onQuickCheckin);
     _ticker?.cancel();
     super.dispose();
   }
@@ -256,10 +311,16 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
         guardians = List<Map<String, dynamic>>.from(guardiansApi);
         invites = List<Map<String, dynamic>>.from(invitesApi);
         protectedPeople = List<Map<String, dynamic>>.from(protectedApi);
+        final pu = status?['paused_until']?.toString();
+        pausedUntil = (pu == null || pu.isEmpty) ? null : DateTime.tryParse(pu)?.toLocal();
+        sosActive = (status?['sos_at']?.toString() ?? '').isNotEmpty;
+        escalationMinutes = (settings?['escalation_minutes'] as num?)?.toInt() ?? 0;
         isLoading = false;
       });
 
       _startTicker();
+      QuickCheckin.updateWidget(status);
+      ApiService.reportBattery();
     } catch (e) {
       setState(() {
         isLoading = false;
@@ -287,12 +348,13 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
 
   // Grace = ušao u zadnji period ali još nije 0
   bool get isGrace =>
-      remainingSeconds > 0 && remainingSeconds <= gracePeriodSeconds;
+      pausedUntil == null && remainingSeconds > 0 && remainingSeconds <= gracePeriodSeconds;
 
   // Alert = 0 sekundi
-  bool get isAlert => remainingSeconds <= 0;
+  bool get isAlert => pausedUntil == null && remainingSeconds <= 0;
 
   String get statusText {
+    if (pausedUntil != null) return 'Paused';
     if (isAlert) return 'Alert';
     if (isGrace) return 'Grace';
     return 'Safe';
@@ -564,6 +626,7 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
                           ),
                         ),
                         const SizedBox(height: 24),
+                        SafetyBanner(pausedUntil: pausedUntil, sosActive: sosActive, onChanged: _loadData),
                         if (hasGuardian)
                           Column(
                             children: [
@@ -581,7 +644,9 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
                               Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 24),
                                 child: Text(
-                                  isAlert
+                                  pausedUntil != null
+                                      ? 'No alerts while paused'
+                                      : isAlert
                                       ? 'Time is running out'
                                       : isGrace
                                           ? 'Grace period active'
@@ -595,6 +660,8 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
                                   textAlign: TextAlign.center,
                                 ),
                               ),
+                              const SizedBox(height: 16),
+                              SafetyActions(paused: pausedUntil != null, onChanged: _loadData),
                             ],
                           )
                         else
@@ -647,6 +714,8 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
                         ),
                         GuardiansWidget(
                           guardians: guardians,
+                          escalationMinutes: escalationMinutes,
+                          onChanged: _loadData,
                           onRemoveGuardian: (g) async {
                             final id = g['relationship_id'];
                             if (id == null) return;

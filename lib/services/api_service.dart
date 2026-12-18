@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
+import 'dart:io' show Platform;
+import 'package:battery_plus/battery_plus.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 class ApiService {
         // ================= FCM TOKEN =================
@@ -10,7 +13,12 @@ class ApiService {
             await http.post(
               Uri.parse("$baseUrl/fcm-token"),
               headers: await getHeaders(),
-              body: jsonEncode({'fcm_token': token}),
+              body: jsonEncode({
+                'fcm_token': token,
+                // o verziji ovisi smije li server poslati podsjetnik s gumbom "I'm OK"
+                'app_build': int.tryParse((await PackageInfo.fromPlatform()).buildNumber),
+                'app_platform': Platform.isAndroid ? 'android' : (Platform.isIOS ? 'ios' : null),
+              }),
             ).timeout(const Duration(seconds: 10));
           } catch (e) {
             print("FCM TOKEN ERROR: $e");
@@ -516,11 +524,13 @@ class ApiService {
         print("CHECKIN LOCATION ERROR: $locErr");
       }
 
+      body.addAll(await battery());
+
       final response = await http
           .post(
             Uri.parse("$baseUrl/checkin"),
             headers: await getHeaders(),
-            body: body.isNotEmpty ? jsonEncode(body) : null,
+            body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 10));
 
@@ -530,6 +540,107 @@ class ApiService {
       return response.statusCode == 200;
     } catch (e) {
       print("CHECKIN ERROR: $e");
+      return false;
+    }
+  }
+
+  // ================= BATERIJA =================
+  /// {battery, charging} ili prazno ako se ne može očitati.
+  static Future<Map<String, dynamic>> battery() async {
+    try {
+      final b = Battery();
+      final level = await b.batteryLevel;
+      final state = await b.batteryState;
+      return {'battery': level, 'charging': state == BatteryState.charging || state == BatteryState.full};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> reportBattery() async {
+    try {
+      final b = await battery();
+      if (b.isEmpty) return;
+      await http.post(Uri.parse("$baseUrl/battery"), headers: await getHeaders(), body: jsonEncode(b))
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  // ================= PAUZA =================
+  static Future<bool> pause(DateTime until) async {
+    try {
+      final res = await http.post(Uri.parse("$baseUrl/pause"), headers: await getHeaders(),
+          body: jsonEncode({'until': until.toUtc().toIso8601String()})).timeout(const Duration(seconds: 10));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> resume() async {
+    try {
+      final res = await http.delete(Uri.parse("$baseUrl/pause"), headers: await getHeaders())
+          .timeout(const Duration(seconds: 10));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ================= SOS =================
+  /// Vraća broj skrbnika kojima je poslano ili null ako slanje nije uspjelo.
+  static Future<int?> sos() async {
+    Map<String, dynamic> body = {};
+    try {
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.whileInUse || perm == LocationPermission.always) {
+        final pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)),
+        );
+        body = {'latitude': pos.latitude, 'longitude': pos.longitude};
+      }
+    } catch (_) {}
+    body.addAll(await battery());
+    try {
+      final res = await http.post(Uri.parse("$baseUrl/sos"), headers: await getHeaders(), body: jsonEncode(body))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+      return (jsonDecode(res.body)['guardians'] as num?)?.toInt() ?? 0;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ================= PREUZIMAM (skrbnik) =================
+  static Future<String?> acknowledge(int userId) async {
+    try {
+      final res = await http.post(Uri.parse("$baseUrl/guardian/acknowledge/$userId"), headers: await getHeaders())
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return null;
+      return jsonDecode(res.body)['acknowledged_by']?.toString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ================= REDOSLIJED SKRBNIKA =================
+  /// 0 = svi skrbnici odjednom, inače sljedeći skrbnik svakih N minuta
+  static Future<bool> saveEscalation(int minutes) async {
+    try {
+      final res = await http.put(Uri.parse("$baseUrl/settings"), headers: await getHeaders(),
+          body: jsonEncode({'escalation_minutes': minutes})).timeout(const Duration(seconds: 10));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> saveGuardianOrder(List<int> relationshipIds) async {
+    try {
+      final res = await http.post(Uri.parse("$baseUrl/protected/guardians/order"), headers: await getHeaders(),
+          body: jsonEncode({'relationship_ids': relationshipIds})).timeout(const Duration(seconds: 10));
+      return res.statusCode == 200;
+    } catch (_) {
       return false;
     }
   }
