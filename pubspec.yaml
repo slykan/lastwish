@@ -40,8 +40,11 @@ flutter:
     - assets/bg.webp
 
 flutter_native_splash:
-  color: "#0f172a"
+  color: "#01062f"
   image: assets/logo.png
+  android_12:
+    color: "#01062f"
+    icon_background_color: "#01062f"
   android: true
   ios: true
 

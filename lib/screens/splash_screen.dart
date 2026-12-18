@@ -56,11 +56,11 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0f172a),
+      backgroundColor: const Color(0xFF01062f),
       body: Center(
         child: Image.asset(
           'assets/logo.png',
-          width: 120,
+          width: 220,
         ),
       ),
     );
