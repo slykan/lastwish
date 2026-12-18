@@ -1203,7 +1203,7 @@ class _SafetyInfoState extends State<SafetyInfo> {
           ]),
         ));
 
-    if (sos) line(Icons.sos, const Color(0xFFFF5E5E), 'SOS sent ${_fmtIso(p['sos_at']?.toString())} – needs help now!');
+    if (sos) line(p['sos_reason'] == 'fall' ? Icons.personal_injury : Icons.sos, const Color(0xFFFF5E5E), p['sos_reason'] == 'fall' ? 'Possible fall ${_fmtIso(p['sos_at']?.toString())} – no response, check on them now!' : 'SOS sent ${_fmtIso(p['sos_at']?.toString())} – needs help now!');
     if (paused) line(Icons.pause_circle_outline, const Color(0xFF9B7FE4), 'Check-ins paused until ${_fmtIso(p['paused_until']?.toString())}');
     if (ackBy != null && ackBy.isNotEmpty) {
       line(Icons.handshake_outlined, const Color(0xFF5BFF6A), ackMe ? 'You are handling it' : '$ackBy is handling it');

@@ -6,9 +6,38 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        // detekcija pada (FallDetectionService)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lastwish/fall").setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "available" -> result.success((getSystemService(SENSOR_SERVICE) as SensorManager).getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null)
+                    "start" -> { FallDetectionService.start(this); result.success(true) }
+                    "stop" -> { FallDetectionService.start(this, FallDetectionService.ACTION_STOP); result.success(true) }
+                    "running" -> result.success(FallDetectionService.running)
+                    "test" -> { FallDetectionService.start(this, FallDetectionService.ACTION_TEST); result.success(true) }
+                    "ok" -> { if (FallDetectionService.running) FallDetectionService.start(this, FallDetectionService.ACTION_OK); result.success(true) }
+                    "secondsLeft" -> {
+                        val end = FallDetectionService.countdownEnd
+                        result.success(if (end == 0L) -1 else ((end - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(0))
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("fall", e.message, null)
+            }
+        }
+    }
+
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createRingChannel()

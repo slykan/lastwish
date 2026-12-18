@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../services/api_service.dart';
+import '../../../services/fall_detection.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 String formatLocal(DateTime d) => '${_two(d.day)}.${_two(d.month)}.${d.year} ${_two(d.hour)}:${_two(d.minute)}';
@@ -14,6 +15,13 @@ class SafetyActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Column(children: [
+      _gumbi(context),
+      if (FallDetection.supported) const FallDetectionTile(),
+    ]);
+  }
+
+  Widget _gumbi(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Row(
@@ -215,6 +223,115 @@ class SafetyBanner extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Ispod Pause/SOS: detekcija pada (samo Android) – uključi/isključi i proba.
+class FallDetectionTile extends StatefulWidget {
+  const FallDetectionTile({super.key});
+
+  @override
+  State<FallDetectionTile> createState() => _FallDetectionTileState();
+}
+
+class _FallDetectionTileState extends State<FallDetectionTile> {
+  bool _on = false;
+
+  @override
+  void initState() {
+    super.initState();
+    FallDetection.isEnabled().then((v) { if (mounted) setState(() => _on = v); });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _sheet,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: (_on ? const Color(0xFF16A34A) : Colors.white).withOpacity(_on ? 0.6 : 0.18)),
+          ),
+          child: Row(children: [
+            Icon(Icons.personal_injury_outlined, color: _on ? const Color(0xFF4ADE80) : Colors.white54, size: 20),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('Fall detection', style: TextStyle(color: Colors.white70, fontSize: 14))),
+            Text(_on ? 'ON' : 'OFF',
+                style: TextStyle(color: _on ? const Color(0xFF4ADE80) : Colors.white38, fontWeight: FontWeight.w800, letterSpacing: 1)),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right, color: Colors.white38, size: 20),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF1A1035),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
+        Future<void> toggle(bool v) async {
+          await FallDetection.setEnabled(v);
+          setSheet(() {});
+          if (mounted) setState(() => _on = v);
+        }
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  const Icon(Icons.personal_injury, color: Color(0xFFFF5E5E)),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Text('Fall detection',
+                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700))),
+                  Switch(value: _on, onChanged: toggle, activeColor: const Color(0xFF4ADE80)),
+                ]),
+                const SizedBox(height: 8),
+                Text(
+                  'Your phone listens for a hard fall followed by stillness. Then it rings and vibrates for 30 seconds. '
+                  'Tap I\'M OK if you are fine. If you do not, all your guardians get an urgent alert with your location.\n\n'
+                  'Works in the background while the phone is with you (pocket, bag). A dropped phone can also trigger it: just tap I\'M OK. '
+                  'Uses a little more battery. A small notification shows while it is on.',
+                  style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 13.5, height: 1.45),
+                ),
+                const SizedBox(height: 16),
+                if (_on)
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(color: Colors.white.withOpacity(0.3)),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      icon: const Icon(Icons.play_circle_outline),
+                      label: const Text('Test: simulate a fall'),
+                      onPressed: () async {
+                        Navigator.pop(ctx);
+                        await FallDetection.test();
+                        await Future.delayed(const Duration(milliseconds: 600));
+                        if (mounted) FallDetection.showCountdownIfActive(context);
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      }),
     );
   }
 }

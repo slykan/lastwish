@@ -22,6 +22,7 @@ import 'package:home_widget/home_widget.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:lastwish/services/quick_checkin.dart';
 import 'package:lastwish/screens/hub/widgets/safety_actions.dart';
+import 'package:lastwish/services/fall_detection.dart';
 
 class HubScreen extends StatefulWidget {
   const HubScreen({super.key});
@@ -66,6 +67,9 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
       _maybeShowBackgroundLocationDisclosure();
     });
     _setupQuickCheckin();
+    // detekcija pada: ponovno pokreni servis ako je uključen; ako teče odbrojavanje, pokaži I'M OK
+    FallDetection.ensureRunning();
+    WidgetsBinding.instance.addPostFrameCallback((_) => FallDetection.showCountdownIfActive(context));
   }
 
   /// Prečac na ikoni ("I'm OK"), widget na početnom zaslonu, FCM token s verzijom aplikacije.
@@ -117,6 +121,7 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _loadData();
+      FallDetection.showCountdownIfActive(context);
     }
   }
 
