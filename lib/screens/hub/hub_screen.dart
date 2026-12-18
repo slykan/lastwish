@@ -23,6 +23,7 @@ import 'package:quick_actions/quick_actions.dart';
 import 'package:lastwish/services/quick_checkin.dart';
 import 'package:lastwish/screens/hub/widgets/safety_actions.dart';
 import 'package:lastwish/services/fall_detection.dart';
+import 'package:lastwish/screens/hub/widgets/connect_prompt.dart';
 
 class HubScreen extends StatefulWidget {
   const HubScreen({super.key});
@@ -324,6 +325,9 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
       });
 
       _startTicker();
+      // nije povezan ni s kim: jednom u 2 dana ponudi "Add a guardian / Protect someone"
+      ConnectPrompt.maybeShow(context,
+          connected: guardians.isNotEmpty || protectedPeople.isNotEmpty || invites.isNotEmpty, onSent: _loadData);
       QuickCheckin.updateWidget(status);
       ApiService.reportBattery();
     } catch (e) {
