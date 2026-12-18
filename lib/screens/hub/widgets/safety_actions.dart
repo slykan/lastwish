@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../services/api_service.dart';
 import '../../../services/fall_detection.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'fall_lab.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 String formatLocal(DateTime d) => '${_two(d.day)}.${_two(d.month)}.${d.year} ${_two(d.hour)}:${_two(d.minute)}';
@@ -237,11 +239,14 @@ class FallDetectionTile extends StatefulWidget {
 
 class _FallDetectionTileState extends State<FallDetectionTile> {
   bool _on = false;
+  bool _lab = false;
+  int _tapovi = 0;
 
   @override
   void initState() {
     super.initState();
     FallDetection.isEnabled().then((v) { if (mounted) setState(() => _on = v); });
+    SharedPreferences.getInstance().then((p) { if (mounted) setState(() => _lab = p.getBool(FallLabPage.unlockKey) ?? false); });
   }
 
   @override
@@ -294,8 +299,19 @@ class _FallDetectionTileState extends State<FallDetectionTile> {
                 Row(children: [
                   const Icon(Icons.personal_injury, color: Color(0xFFFF5E5E)),
                   const SizedBox(width: 10),
-                  const Expanded(child: Text('Fall detection',
-                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700))),
+                  Expanded(
+                    child: GestureDetector(
+                      // 7 dodira otključava testno mjerenje
+                      onTap: () async {
+                        if (_lab || ++_tapovi < 7) return;
+                        (await SharedPreferences.getInstance()).setBool(FallLabPage.unlockKey, true);
+                        setSheet(() {});
+                        if (mounted) setState(() => _lab = true);
+                      },
+                      child: const Text('Fall detection',
+                          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
                   Switch(value: _on, onChanged: toggle, activeColor: const Color(0xFF4ADE80)),
                 ]),
                 const SizedBox(height: 8),
@@ -327,6 +343,26 @@ class _FallDetectionTileState extends State<FallDetectionTile> {
                       },
                     ),
                   ),
+                if (_lab) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFFFD166),
+                        side: const BorderSide(color: Color(0x66FFD166)),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      icon: const Icon(Icons.science_outlined),
+                      label: const Text('Mjerenje pada (test)'),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FallLabPage()));
+                      },
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

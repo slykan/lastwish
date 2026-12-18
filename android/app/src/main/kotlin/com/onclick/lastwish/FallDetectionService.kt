@@ -37,10 +37,11 @@ import kotlin.math.sqrt
 
 /**
  * Detekcija pada (Android): foreground servis sluša akcelerometar.
- * Pad = slobodni pad (< 0,5 g) koji traje barem 200 ms, pa udarac (> 3 g) unutar 0,8 s,
- * ili iznimno jak udarac (> 7 g); zatim 1,5–4,5 s potpunog mirovanja.
+ * Što je pad odlučuje FallAlgo (v2): slobodni pad, udarac, mirovanje i promjena položaja.
  * Ne smatra se padom ako korisnik u međuvremenu upali ekran ili otključa mobitel
  * (npr. podigne ga sa stola), ni ako se mobitel puni.
+ * Testni način (ACTION_MEASURE) 20 s snima akcelerometar, procijeni ga istim algoritmom,
+ * rezultat spremi za aplikaciju i pošalje na /api/fall-tests (za podešavanje pragova).
  * Tada 30 s odbrojava: prvih 10 s samo vibracija i obavijest, zatim i zvuk alarma.
  * "I'M OK" prekida, inače se šalje SOS (reason = fall) svim skrbnicima, s lokacijom.
  */
@@ -52,6 +53,9 @@ class FallDetectionService : Service(), SensorEventListener {
         const val ACTION_OK = "com.onclick.lastwish.fall.OK"
         const val ACTION_HELP = "com.onclick.lastwish.fall.HELP"
         const val ACTION_TEST = "com.onclick.lastwish.fall.TEST"
+        const val ACTION_MEASURE = "com.onclick.lastwish.fall.MEASURE"
+        const val EXTRA_SCENARIO = "scenario"
+        private const val MEASURE_MS = 20_000L
 
         private const val CH_MONITOR = "fall_monitor"
         private const val CH_ALARM = "fall_alarm_v1"
@@ -59,18 +63,14 @@ class FallDetectionService : Service(), SensorEventListener {
         private const val ID_ALARM = 7102
         private const val COUNTDOWN_S = 30
 
-        private const val G = 9.81f
-        private const val FREE_FALL = 0.5f * G
-        private const val FREE_FALL_MIN_NS = 200_000_000L      // trzaj ruke traje kraće, pad tijela 0,3–0,6 s
-        private const val IMPACT = 3.0f * G
-        private const val IMPACT_WINDOW_NS = 800_000_000L
-        private const val HARD_IMPACT = 7.0f * G
         private const val QUIET_S = 10                        // prvih 10 s odbrojavanja bez zvuka
         private const val API = "https://alivecheck.app/api"
 
         @Volatile var running = false
         /** Kraj odbrojavanja (System.currentTimeMillis), 0 = nema odbrojavanja. */
         @Volatile var countdownEnd = 0L
+        /** Kraj testnog mjerenja (ms), 0 = ne mjeri se. */
+        @Volatile var measureEnd = 0L
 
         fun enabled(ctx: Context): Boolean =
             ctx.getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).getBoolean("flutter.fall_detection", false)
@@ -86,16 +86,15 @@ class FallDetectionService : Service(), SensorEventListener {
     private var wakeLock: PowerManager.WakeLock? = null
     private var ringtone: Ringtone? = null
 
-    // stanje detekcije (vrijeme iz event.timestamp, ns)
-    private var freeFallStartNs = 0L   // početak trenutnog slobodnog pada
-    private var freeFallNs = 0L        // kraj zadnjeg dovoljno dugog slobodnog pada
-    private var impactNs = 0L
+    private val algo = FallAlgo()
     private var screenOnAtImpact = false
     private var soundStarted = false
-    private var stillSum = 0.0
-    private var stillSumSq = 0.0
-    private var stillN = 0
     private var cooldownUntil = 0L
+
+    // testno mjerenje
+    private var measureScenario = ""
+    private var measureStartNs = 0L
+    private val measureSamples = ArrayList<FloatArray>(1200)   // [t ms, x, y, z]
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -113,6 +112,10 @@ class FallDetectionService : Service(), SensorEventListener {
             ACTION_OK -> cancelCountdown()
             ACTION_HELP -> if (countdownEnd > 0) sendAlert()
             ACTION_TEST -> startCountdown()
+            ACTION_MEASURE -> {
+                if (!running) startListening()
+                startMeasure(intent.getStringExtra(EXTRA_SCENARIO) ?: "nepoznato")
+            }
         }
         if (!running) startListening()
         return START_STICKY
@@ -149,44 +152,107 @@ class FallDetectionService : Service(), SensorEventListener {
 
     override fun onSensorChanged(e: SensorEvent) {
         val x = e.values[0]; val y = e.values[1]; val z = e.values[2]
-        val m = sqrt(x * x + y * y + z * z)
         val t = e.timestamp
 
-        if (countdownEnd > 0 || System.currentTimeMillis() < cooldownUntil) return
+        if (measureEnd > 0) {
+            if (t >= measureStartNs && measureSamples.size < 3000) {
+                measureSamples.add(floatArrayOf(((t - measureStartNs) / 1_000_000).toFloat(), x, y, z))
+            }
+            return          // za vrijeme mjerenja nema alarma
+        }
+        if (countdownEnd > 0 || System.currentTimeMillis() < cooldownUntil) { algo.reset(); return }
 
-        if (impactNs == 0L) {
-            // slobodni pad se broji samo ako traje dovoljno dugo
-            if (m < FREE_FALL) {
-                if (freeFallStartNs == 0L) freeFallStartNs = t
-            } else {
-                if (freeFallStartNs > 0 && t - freeFallStartNs >= FREE_FALL_MIN_NS) freeFallNs = t
-                freeFallStartNs = 0
-            }
-            val nakonSlobodnogPada = freeFallNs > 0 && t - freeFallNs < IMPACT_WINDOW_NS
-            if ((m > IMPACT && nakonSlobodnogPada) || m > HARD_IMPACT) {
-                impactNs = t
-                screenOnAtImpact = screenOn()
-                stillSum = 0.0; stillSumSq = 0.0; stillN = 0
-            }
-            return
-        }
-
-        val nakon = t - impactNs
-        if (nakon < 1_500_000_000L) return          // prvih 1,5 s nakon udarca: odbijanje, kotrljanje
-        if (nakon < 4_500_000_000L) {               // 1,5–4,5 s: mjeri se mirovanje
-            stillSum += m; stillSumSq += m * m; stillN++
-            return
-        }
-        // procjena: mobitel mora potpuno mirovati (u ruci se uvijek malo miče)
-        if (stillN >= 20) {
-            val avg = stillSum / stillN
-            val sd = sqrt((stillSumSq / stillN - avg * avg).coerceAtLeast(0.0))
-            if (sd < 0.45 && avg > 0.8 * G && avg < 1.2 * G && !userIsUsingPhone()) {
-                handler.post { startCountdown() }
-            }
-        }
-        impactNs = 0; freeFallNs = 0; freeFallStartNs = 0
+        val prije = algo.impactNs
+        val ev = algo.feed(t, x, y, z)
+        if (prije == 0L && algo.impactNs != 0L) screenOnAtImpact = screenOn()
+        if (ev != null && ev.trigger && !userIsUsingPhone()) handler.post { startCountdown() }
     }
+
+    // ───────────── testno mjerenje ─────────────
+
+    private fun startMeasure(scenario: String) {
+        if (measureEnd > 0 || countdownEnd > 0) return
+        measureScenario = scenario
+        measureSamples.clear()
+        measureStartNs = android.os.SystemClock.elapsedRealtimeNanos()
+        measureEnd = System.currentTimeMillis() + MEASURE_MS
+        getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).edit().remove("flutter.fall_measure_result").apply()
+        try { vibrator().vibrate(VibrationEffect.createOneShot(250, VibrationEffect.DEFAULT_AMPLITUDE)) } catch (_: Exception) {}
+        handler.postDelayed({
+            try { sensorManager?.flush(this) } catch (_: Exception) {}
+        }, MEASURE_MS)
+        // senzor isporučuje u paketima do 2 s: procjena malo kasnije, kad stignu svi uzorci
+        handler.postDelayed({ finishMeasure() }, MEASURE_MS + 2500)
+    }
+
+    private fun finishMeasure() {
+        measureEnd = 0
+        algo.reset()
+        try { vibrator().vibrate(VibrationEffect.createWaveform(longArrayOf(0, 150, 120, 150), -1)) } catch (_: Exception) {}
+        val uzorci = measureSamples.filter { it[0] <= MEASURE_MS }
+        val a = FallAlgo()
+        val events = org.json.JSONArray()
+        var trigger = false
+        var minG = 99.0; var peakG = 0.0; var ffLongest = 0; var ffStart = -1f
+        for (u in uzorci) {
+            val m = sqrt(u[1] * u[1] + u[2] * u[2] + u[3] * u[3]) / FallAlgo.G
+            minG = minOf(minG, m.toDouble()); peakG = maxOf(peakG, m.toDouble())
+            if (m < 0.6f) { if (ffStart < 0) ffStart = u[0] } else { if (ffStart >= 0) ffLongest = maxOf(ffLongest, (u[0] - ffStart).toInt()); ffStart = -1f }
+            val ev = a.feed((u[0] * 1_000_000).toLong(), u[1], u[2], u[3])
+            if (ev != null) { events.put(ev.json()); if (ev.trigger) trigger = true }
+        }
+        val dur = if (uzorci.size > 1) uzorci.last()[0] - uzorci.first()[0] else 0f
+        val summary = JSONObject()
+            .put("samples", uzorci.size).put("hz", if (dur > 0) Math.round(uzorci.size / (dur / 1000f)) else 0)
+            .put("min_g", Math.round(minG * 100) / 100.0).put("peak_g", Math.round(peakG * 100) / 100.0)
+            .put("ff_longest_ms", ffLongest).put("events", events.length())
+        val result = JSONObject()
+            .put("scenario", measureScenario).put("would_trigger", trigger)
+            .put("summary", summary).put("events", events)
+        Thread {
+            val poslano = postMeasure(result, uzorci)
+            result.put("uploaded", poslano)
+            getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).edit()
+                .putString("flutter.fall_measure_result", result.toString()).apply()
+            // ako detekcija nije uključena, servis je radio samo zbog mjerenja
+            if (!enabled(this)) handler.post { stopSelf() }
+        }.start()
+    }
+
+    private fun postMeasure(result: JSONObject, uzorci: List<FloatArray>): Boolean {
+        val token = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).getString("flutter.token", null)
+        if (token.isNullOrEmpty()) return false
+        return try {
+            val samples = org.json.JSONArray()
+            for (u in uzorci) samples.put(org.json.JSONArray().put(u[0].toInt()).put(r2(u[1])).put(r2(u[2])).put(r2(u[3])))
+            val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { null }
+            val body = JSONObject()
+                .put("scenario", result.getString("scenario"))
+                .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
+                .put("android", Build.VERSION.RELEASE)
+                .put("app_version", ver)
+                .put("would_trigger", result.getBoolean("would_trigger"))
+                .put("summary", result.getJSONObject("summary"))
+                .put("events", result.getJSONArray("events"))
+                .put("samples", samples)
+            val c = URL("$API/fall-tests").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.connectTimeout = 15000
+            c.readTimeout = 20000
+            c.doOutput = true
+            c.setRequestProperty("Authorization", "Bearer $token")
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = c.responseCode
+            c.disconnect()
+            code in 200..299
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun r2(f: Float) = Math.round(f * 100) / 100.0
 
     private fun screenOn(): Boolean =
         try { (getSystemService(POWER_SERVICE) as PowerManager).isInteractive } catch (_: Exception) { false }

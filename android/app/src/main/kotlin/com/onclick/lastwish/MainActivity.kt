@@ -24,6 +24,13 @@ class MainActivity: FlutterActivity() {
                     "stop" -> { FallDetectionService.start(this, FallDetectionService.ACTION_STOP); result.success(true) }
                     "running" -> result.success(FallDetectionService.running)
                     "test" -> { FallDetectionService.start(this, FallDetectionService.ACTION_TEST); result.success(true) }
+                    "measure" -> {
+                        val i = android.content.Intent(this, FallDetectionService::class.java)
+                            .setAction(FallDetectionService.ACTION_MEASURE)
+                            .putExtra(FallDetectionService.EXTRA_SCENARIO, call.argument<String>("scenario") ?: "nepoznato")
+                        androidx.core.content.ContextCompat.startForegroundService(this, i)
+                        result.success(true)
+                    }
                     "ok" -> { if (FallDetectionService.running) FallDetectionService.start(this, FallDetectionService.ACTION_OK); result.success(true) }
                     "secondsLeft" -> {
                         val end = FallDetectionService.countdownEnd
